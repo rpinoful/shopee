@@ -1,0 +1,6 @@
+*.sqlite*
+.env
+*.bundle
+*.csv
+*.json
+__pycache__/
