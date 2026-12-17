@@ -1,14 +1,14 @@
 """Public RSS and local campaign analysis. No credentials required."""
 import re
-import unicodedata
-import urllib.request
-import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
-from email.utils import parsedate_to_datetime
+from datetime import date
 from html import escape
 from urllib.parse import quote
 
-RSS = 'https://trends.google.com/trending/rss?geo=BR'
+import collection
+import trends
+
+ingest = collection.ingest
+refresh = collection.refresh
 
 
 def init(db):
@@ -18,34 +18,11 @@ def init(db):
     db.execute('''CREATE TABLE IF NOT EXISTS observations(
         product INTEGER, day TEXT, source TEXT, units INTEGER, videos INTEGER,
         PRIMARY KEY(product,day,source))''')
-
-
-def refresh(db):
-    with urllib.request.urlopen(RSS, timeout=12) as stream:
-        payload = stream.read(2000001)
-    if len(payload)>2000000:
-        raise ValueError('Feed muito grande')
-    return ingest(db, payload)
-
-
-def ingest(db, payload):
-    stamp = datetime.now(timezone.utc).isoformat()
-    rows = []
-    for item in ET.fromstring(payload).findall('./channel/item'):
-        title = item.findtext('title','').strip()
-        published = parsedate_to_datetime(item.findtext('pubDate')).astimezone(timezone.utc)
-        if title:
-            rows.append((title,published.isoformat(),item.findtext('{*}approx_traffic','—'),stamp))
-    if not rows:
-        raise ValueError('Feed vazio')
-    with db:
-        db.executemany('INSERT OR REPLACE INTO trends VALUES(?,?,?,?)', rows)
-    return len(rows)
+    collection.init(db)
 
 
 def words(text):
-    plain = unicodedata.normalize('NFKD',text.lower()).encode('ascii','ignore').decode()
-    return set(re.findall('[a-z]{3,}',plain))-{'com','para','kit','sem','uma','das','dos','mais','por'}
+    return set(re.findall('[a-z]{3,}', trends.normalize(text)))-{'com','para','kit','sem','uma','das','dos','mais','por'}
 
 
 def count(x):
@@ -90,17 +67,47 @@ def panel(db,items):
         score=u/(v+1)
         line=f"<li>{escape(x['name'])} · {u} vendas / {v} vídeos · índice {score:.1f} · intenção {signal} · variação semanal em unidades {change}</li>"
         groups.setdefault(x['cat'],[]).append((score,intent or 0,line))
-    out=['<article><b>Seleção por categoria · até 10 anúncios</b><p>Vendas Shopee 7d ÷ (vídeos observados + 1). Desempate por intenção com 20+ comentários. Variação exige o mesmo anúncio há 7 dias.</p>']
+    out=['<article class="market"><h2>Inteligência de mercado</h2>'
+         '<button class="on" id="refresh" type="button">Atualizar inteligência de mercado</button>'
+         '<p id="refresh-status" role="status" aria-live="polite"></p>'
+         '<div id="market-results">', results(db, terms, items, groups), '</div></article>']
+    return ''.join(out)
+
+
+def results(db, terms, items, groups):
+    out = ['<h3>Seleção por categoria · até 10 anúncios</h3><p>Vendas Shopee 7d ÷ (vídeos observados + 1). Desempate por intenção com 20+ comentários. Variação exige o mesmo anúncio há 7 dias.</p>']
     for cat,rows in sorted(groups.items()):
         out.append(escape(cat.upper())+'<ol>'+''.join(t[2] for t in sorted(rows,reverse=True)[:10])+'</ol>')
     if not groups:
         out.append('Sem candidatos verificados pelos critérios de teste.')
-    out.append('''<hr><form style="display:block" method="post" action="/refresh"><button class="on">Atualizar Google Trends BR</button></form>
-    <p>Buscas gerais, não vendas. Confira os termos antes de investigar. Horários em UTC.</p>''')
+    out.append('<hr><h3>Google Trends Brasil</h3><p>Volume aproximado de buscas. Os candidatos exigem verificação na Shopee. Horários em UTC.</p>')
     if terms:
-        out.append('Última coleta '+escape(terms[0][3][:16]))
-    out.append('<details><summary>Explorar buscas e possíveis correspondências</summary>')
+        out.append('<p>Último recebimento: '+escape(terms[0][3].replace('T', ' ')[:16])+'</p>')
+    candidates, general = [], []
+    catalog_words = [(item['id'], words(item['name'])) for item in items]
     for title,traffic,pub,_ in terms:
-        hits=[str(x['id']) for x in items if len(words(title)&words(x['name']))>=2]
-        out.append(f'<p>{escape(pub[:16])} · <a target="_blank" href="https://shopee.com.br/search?keyword={quote(title)}">{escape(title)}</a> · {escape(traffic)} '+(' · IDs possíveis '+', '.join(hits) if hits else '')+'</p>')
-    return ''.join(out)+'</details></article>'
+        label, category, reason = trends.classify(title)
+        tokens = words(title)
+        hits = [str(product_id) for product_id, names in catalog_words if len(tokens & names) >= 2]
+        evidence = f'{escape(pub[:10])} · {escape(title)} · {escape(traffic)} · {escape(reason)}'
+        if hits:
+            evidence += ' · IDs possíveis ' + ', '.join(hits)
+        if label == 'candidato':
+            evidence += (f' · <a target="_blank" rel="noopener noreferrer" href="https://shopee.com.br/search?keyword={quote(title)}">Buscar na Shopee</a>'
+                         f' <button type="button" data-candidate="{escape(title)}" data-category="{category}" data-date="{escape(pub[:10])}">Pesquisar produto</button>')
+            candidates.append(f'<p>{evidence}</p>')
+        else:
+            general.append(f'<p>{evidence}</p>')
+    out.extend(candidates or ['<p>Nenhum candidato comercial identificado nas buscas recentes.</p>'])
+    out.extend(['<details><summary>Outras buscas recentes</summary>', *general,
+                '</details><details><summary>Histórico de coletas</summary>'])
+    runs = db.execute('''SELECT started,status,total,new_terms,candidates,duration_ms,error
+        FROM collection_runs ORDER BY id DESC LIMIT 10''').fetchall()
+    for started, status, total, new_terms, count_found, ms, error in runs:
+        descriptions = {'ok': f'{total} buscas, {new_terms} novas, {count_found} candidatas',
+                        'error': error or 'Falha na coleta.', 'running': 'Em andamento'}
+        out.append(f'<p>{escape(started.replace("T", " ")[:16])} · {escape(descriptions[status])}'
+                   + (f' · {ms / 1000:.1f} s' if ms is not None else '') + '</p>')
+    if not runs:
+        out.append('<p>Nenhuma execução registrada nesta versão.</p>')
+    return ''.join(out)+'</details>'

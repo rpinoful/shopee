@@ -1,11 +1,14 @@
-# shopee
-Python 3.10+ sin paquetes adicionales. Ejecuta Iniciar.cmd o python app.py. Abre http://127.0.0.1:8765 y mantén la terminal abierta. Ctrl+C detiene el servidor.
-Cada guardado conserva una revisión completa en radar.sqlite junto al programa. Mantén la carpeta privada. Para migrar desde Radar.html usa Salvar cópia y Restaurar. El modo HTML independiente guarda en el navegador.
-Muestra Sendyx del 16/12/2026. Revisión manual de Shopee e importación por tabla. Sin scraping recurrente ni publicación de videos.
+# Radar Brasil · Affiliate Market Intelligence
 
-## Versión 0.2
-Usa Iniciar.cmd para habilitar el panel analítico. Actualizar Google Trends BR consulta el RSS público de búsquedas generales de Brasil. Para ejecutarlo sin interfaz, usa python app.py --refresh, también desde el Programador de tareas. No se instala ninguna tarea. La lista conserva hasta 50 resultados recientes visibles. Dos palabras comunes sugieren una coincidencia que requiere revisión.
+Radar local para investigar oportunidades de afiliación en Shopee Brasil. La versión 0.3 recoge búsquedas de Google Trends Brasil, sugiere candidatos y conserva observaciones comerciales ingresadas por el investigador.
 
-Los 40 anuncios iniciales son una muestra histórica, no un feed en vivo. Las ventas de Shopee, vídeos únicos, URL y comentarios requieren revisión manual. Para importar varias filas usa Importar tabela da Shopee. El top muestra anuncios, no modelos únicos. Los recuentos son declarados por el usuario. La comparación semanal requiere dos registros de la misma URL e ID separados por siete días. No mezcles copias de proyectos distintos. Las búsquedas de Google no modifican el ranking. Sin API de pago ni descarga de videos.
+Abre el dashboard con `Iniciar.cmd` o `python app.py`. Requiere Python 3.10 o posterior y usa su biblioteca estándar. El servidor se abre en [127.0.0.1:8765](http://127.0.0.1:8765/) por defecto. Puedes seleccionar otro puerto con `--port` si ya existe una instancia. Ctrl+C detiene el servidor.
 
-Pruebas con python -m unittest test_market
+- **Atualizar inteligência de mercado** consulta el RSS, registra la ejecución y actualiza el panel. Reutiliza una respuesta exitosa durante cinco minutos.
+- **Pesquisar produto** abre una ficha editable desde una búsqueda clasificada. Confirma el anuncio equivalente antes de decidir si vale la pena producir.
+- **Importar tabela da Shopee** actualiza la información de anuncios conocidos. Confirma que las ventas cubran siete días y registra qué videos pudiste observar.
+- **Salvar cópia**, **Restaurar** y **Exportar CSV** administran datos del catálogo. Un backup completo de SQLite conserva además tendencias, observaciones y corridas.
+
+`Radar.html` también funciona sin servidor y guarda el catálogo en el navegador. Ese modo incluye la muestra histórica Sendyx de diciembre de 2026. Una instalación nueva del servidor SQLite empieza con el catálogo vacío. Los datos y revisiones de versiones previas siguen disponibles en una base existente.
+
+`python app.py --refresh` ejecuta la misma colecta y devuelve JSON. `python -m unittest -v` ejecuta las pruebas locales. Consulta [el progreso](progresso.md), [las fuentes](docs/data_sources.md) y [la metodología](docs/methodology.md).
