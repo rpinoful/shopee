@@ -5,6 +5,7 @@ from html import escape
 from urllib.parse import quote
 
 import collection
+import evidence
 import trends
 
 ingest = collection.ingest
@@ -19,6 +20,7 @@ def init(db):
         product INTEGER, day TEXT, source TEXT, units INTEGER, videos INTEGER,
         PRIMARY KEY(product,day,source))''')
     collection.init(db)
+    evidence.init(db)
 
 
 def words(text):
@@ -26,7 +28,7 @@ def words(text):
 
 
 def count(x):
-    return int(x) if re.fullmatch('[0-9]{1,10}',str(x)) else None
+    return evidence.count(x)
 
 
 def metrics(item):
@@ -43,25 +45,51 @@ def metrics(item):
 
 
 def record(db,items):
+    evidence.record(db, items)
     for item in items:
         m=metrics(item)
-        if m and m[0]<=date.today():
-            db.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?)',
+        if (m and m[0]<=date.today() and item.get('sales_basis') in (None, '', 'weekly_exact')
+                and item.get('competition_status') not in ('unavailable', 'pending')):
+            db.execute('''INSERT INTO observations VALUES(?,?,?,?,?)
+                ON CONFLICT(product,day,source) DO UPDATE SET units=excluded.units,videos=excluded.videos''',
                        (item['id'],m[0].isoformat(),item['source'],m[1],m[2]))
+
+
+def verified(item):
+    if (item.get('sales_basis') != 'weekly_exact' or item.get('competition_status') != 'sampled'
+            or evidence.validate(item)):
+        return None
+    data = metrics(item)
+    if not data:
+        return None
+    latest = evidence.stamp(item.get('competition_checked'))
+    today = date.today()
+    if not latest or any(not 0 <= (today - observed).days < 7 for observed in (data[0], latest)):
+        return None
+    return data
+
+
+def decision(item):
+    data = verified(item)
+    if not data:
+        return 'Verificar'
+    return 'Testar' if data[1] >= 10 and data[2] <= 2 else 'Monitorar'
 
 
 def panel(db,items):
     terms=db.execute("SELECT title,traffic,published,seen FROM trends ORDER BY seen DESC,published DESC LIMIT 50").fetchall()
     groups={}
     for x in items:
-        m=metrics(x)
+        m=verified(x)
         if not m:
             continue
         day,u,v,intent=m
-        if not (0<=(date.today()-day).days<7 and u>=10 and v<=2):
+        if u<10 or v>2:
             continue
-        old=db.execute("SELECT units FROM observations WHERE product=? AND source=? AND day=date(?,'-7 days')",
-                       (x['id'],x['source'],day.isoformat())).fetchone()
+        old=db.execute('''SELECT amount FROM commercial_evidence
+            WHERE product=? AND source=? AND observed_on=date(?,'-7 days') AND kind='sales'
+            AND basis='weekly_exact' ORDER BY rowid DESC LIMIT 1''',
+            (x['id'],evidence.listing_url(x['source']) or x['source'].strip(),day.isoformat())).fetchone()
         change=f'{u-old[0]:+d}' if old else '—'
         signal='—' if intent is None else f'{intent:.1%}'
         score=u/(v+1)
@@ -75,7 +103,7 @@ def panel(db,items):
 
 
 def results(db, terms, items, groups):
-    out = ['<h3>Seleção por categoria · até 10 anúncios</h3><p>Vendas Shopee 7d ÷ (vídeos observados + 1). Desempate por intenção com 20+ comentários. Variação exige o mesmo anúncio há 7 dias.</p>']
+    out = ['<h3>Seleção por categoria · até 10 anúncios</h3><p>Vendas exatas de 7 dias ÷ (vídeos únicos na amostra + 1). Exige fonte, escopo e datas recentes. Variação exige o mesmo anúncio há 7 dias.</p>']
     for cat,rows in sorted(groups.items()):
         out.append(escape(cat.upper())+'<ol>'+''.join(t[2] for t in sorted(rows,reverse=True)[:10])+'</ol>')
     if not groups:

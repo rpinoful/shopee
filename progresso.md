@@ -2,7 +2,7 @@
 
 ## Resumen ejecutivo
 
-**2026-12-16 · 0.3 · Recolección incremental y auditoría de datos.** La copia comenzó en `6bad75b` y se sincronizó por fast-forward con el último commit remoto observado de 0.2, `fe69c0f`. El catálogo original conserva 40 registros. El RSS oficial devuelve señales generales de búsqueda. La incorporación de un producto requiere verificación humana. La competencia de Shopee Video se evalúa como muestra observable.
+**2026-12-16 · 0.3.1 · Procedencia y alcance de la evidencia.** La 0.3 se publicó en `75889a0` y conserva los 40 registros originales. El RSS aporta señales de búsqueda. La ficha Shopee registra por separado la ventana de ventas, la precisión y el alcance de la muestra de videos. La recomendación exige ventas semanales exactas y una muestra documentada.
 
 ## Entorno local
 
@@ -22,6 +22,7 @@
 - El primer acceso real al RSS informó 10 búsquedas. La actualización posterior desde el dashboard registró 10 búsquedas, 5 nuevas y 0 candidatas. Se obtuvieron cero productos Shopee automatizados. El dashboard nuevo se probó en el puerto 8766 dado que el 8765 seguía ocupado por una instancia anterior.
 - Se reparó el punto de inserción del panel y el lanzador de Windows. Se añadieron clasificación en `trends.py`, procesamiento incremental en `collection.py` y pruebas HTTP en `test_app.py`.
 - No se instalaron paquetes ni se contrataron servicios. La matriz de fuentes registra el acceso público, los permisos y la evidencia disponible.
+- La 0.3.1 añade `evidence.py`, un archivo relacional de observaciones y validación de las fichas y del ranking. Una tercera copia SQLite, previa a esta migración, quedó verificada. El código pasó 11 pruebas y una prueba de navegador con una base aislada. Esa prueba rechazó una muestra sin alcance y aceptó explícitamente 0 videos y 0 creadores después de consignar el alcance. Los datos sintéticos quedaron fuera del catálogo real.
 
 ## Próximo hito
 

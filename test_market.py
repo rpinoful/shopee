@@ -6,9 +6,17 @@ class TestRadar(unittest.TestCase):
     def setUp(self):
         self.db=sqlite3.connect(':memory:')
         market.init(self.db)
-        self.x=dict(id=1,name='Garrafa térmica',cat='cozinha',source='loja',units='20',videos='0',checked=str(date.today()),buy='4',total='20')
+        today = str(date.today())
+        self.x=dict(id=1,name='Garrafa térmica',cat='cozinha',source='loja',units='20',videos='0',
+                    checked=today,buy='4',total='20',sales_basis='weekly_exact',
+                    competition_status='sampled',competition_checked=today,
+                    competition_scope='Primeiros 20 resultados para o modelo; anúncio conferido',
+                    competition_source='Busca do aplicativo')
     def test_selection(self):
-        for patch in [{'videos':''},{'videos':3},{'units':9},{'source':''},{'checked':str(date.today()-timedelta(days=7))}]:
+        for patch in [{'videos':''},{'videos':3},{'units':9},{'source':''},
+                      {'competition_status':'unavailable'}, {'competition_scope':''},
+                      {'sales_basis':'cumulative_exact','sales_raw':'20'},
+                      {'checked':str(date.today()-timedelta(days=7))}]:
             self.assertNotIn('<li>',market.panel(self.db,[self.x|patch]))
         rows=[self.x|{'id':i} for i in range(12)]
         self.assertEqual(market.panel(self.db,rows).count('<li>'),10)

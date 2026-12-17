@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import market
+import evidence
 
 ROOT = Path(__file__).resolve().parent
 HOST = '127.0.0.1'
@@ -94,7 +95,8 @@ class Radar(BaseHTTPRequestHandler):
             products = json.loads(data)
             panel = market.panel(db, products)
 
-        state = json.dumps({'revision': revision, 'products': products}).replace('<', r'\u003c')
+        decisions = {item['id']: market.decision(item) for item in products}
+        state = json.dumps({'revision': revision, 'products': products, 'decisions': decisions}).replace('<', r'\u003c')
         page = self.server.html.replace('/* RADAR STATE */ null', state, 1)
         page = page.replace('<!-- RADAR MARKET -->', panel, 1)
         self.respond(200, page, 'text/html')
@@ -125,6 +127,11 @@ class Radar(BaseHTTPRequestHandler):
                 raise ValueError()
         except (ValueError, TimeoutError, RecursionError):
             self.send_error(400)
+            return
+        messages = [evidence.validate(item) for item in items]
+        error = next((message for message in messages if message), None)
+        if error:
+            self.respond(422, error, 'text/plain')
             return
         with db:
             db.execute('BEGIN IMMEDIATE')

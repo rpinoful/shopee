@@ -5,7 +5,7 @@
 </style>
 <header><b>◉ &nbsp; RADAR / BRASIL</b><div class=row><button onclick="backup()">Salvar cópia</button><button onclick="file.click()">Restaurar</button><input hidden id=file type=file accept=".json"><button onclick="csv()">Exportar CSV</button></div></header>
 <h1>Oportunidades de vídeo</h1>
-<details><summary>Importar tabela da Shopee</summary><p>Copie do Excel, sem cabeçalho, 5 colunas separadas por tabulação. Use o ID do Radar, vendas confirmadas de 7 dias, vídeos únicos, fonte e comissão em reais (opcional). Deixe dados desconhecidos vazios. A conferência ficará registrada com a data de hoje.</p><textarea id=batch rows=4 placeholder="ID    Vendas 7d    Vídeos    Fonte    Comissão"></textarea><button onclick="batchImport()">Conferir e importar</button></details>
+<details><summary>Importar tabela da Shopee</summary><p>Do Excel, cole linhas separadas por tabulação. Use ID do Radar, vendas exatas de 7 dias, vídeos únicos, fonte de vendas e comissão em reais (opcional). Para registrar a amostra, acrescente escopo da pesquisa, criadores únicos e fonte da amostra. A data de hoje será aplicada. Deixe dados desconhecidos em branco.</p><textarea id=batch rows=4 aria-label="Linhas de observações Shopee" placeholder="ID    Vendas 7d    Vídeos    Fonte    Comissão    Escopo    Criadores    Fonte da amostra"></textarea><button onclick="batchImport()">Conferir e importar</button></details>
 <p>Compare sinais de pesquisa com as observações que você registrar na Shopee.</p>
 <!-- RADAR MARKET -->
 <nav id=tabs></nav><section id=stats></section>
@@ -23,13 +23,23 @@ const seed=[{"cat":"cozinha","name":"Jogo 10 Potes Com Trava 750ml Plásticos","
 function batchImport(){
 let seen=new Set(),changes=[]
 for(let line of el('batch').value.split(/\r?\n/).filter(l=>l.trim())){
-let [i,u,v,source,fee='',...extra]=line.split('\t').map(z=>z.trim()),x=db.find(z=>z.id===+i)
-if(!x||seen.has(x.id)||extra.length||!source||!/^\d*$/.test(u)||!/^\d*$/.test(v)||fee&&!/^\d+([.,]\d{1,2})?$/.test(fee))return alert('Revise a linha do ID '+i)
+let [i,u,v,source,fee='',scope='',creators='',videoSource='',...extra]=line.split('\t').map(z=>z.trim()),x=db.find(z=>z.id===+i)
+if(!x||seen.has(x.id)||extra.length||!source||!/^\d*$/.test(u)||!/^\d*$/.test(v)||!/^\d*$/.test(creators)||fee&&!/^\d+([.,]\d{1,2})?$/.test(fee))return alert('Revise a linha do ID '+i)
+const sampled=!!(scope||creators||videoSource)
+if(sampled&&(!scope||!videoSource||!v||creators&&+creators>+v))return alert('Confira o escopo e os números da amostra do ID '+i)
 seen.add(x.id)
 let {history=[],...old}=x
-changes.push({...old,units:u,videos:v,source,fee:fee.replace(',','.'),checked:new Date().toLocaleDateString('sv-SE'),history:[...history,{...old,saved:new Date().toISOString()}]})
+const checked=new Date().toLocaleDateString('sv-SE')
+changes.push({...old,units:u,sales_basis:u?'weekly_exact':'',sales_raw:'',videos:v,source,fee:fee.replace(',','.'),checked,
+competition_status:sampled?'sampled':'',competition_scope:scope,competition_source:videoSource,creators,competition_checked:sampled?checked:'',
+history:[...history,{...old,saved:new Date().toISOString()}]})
 }
-if(changes.length&&confirm('Atualizar '+changes.length+' registros? Campos vazios removem valores anteriores.')){db=db.map(x=>changes.find(y=>y.id===x.id)||x);save();el('batch').value=''}}
+if(changes.length&&confirm('Atualizar '+changes.length+' registros? Campos vazios removem valores anteriores.')){
+const previous=db
+db=db.map(x=>changes.find(y=>y.id===x.id)||x)
+if(save())el('batch').value=''
+else db=previous
+}}
 const cats={cozinha:'Cozinha',beleza:'Beleza',ferramentas:'Ferramentas',eletronicos:'Eletrônicos'},key='radarBR1',el=id=>document.getElementById(id)
 const serverState = /* RADAR STATE */ null
 let db=serverState?.products ?? (JSON.parse(localStorage.getItem(key)||'null')||seed),cat='',view=[]
@@ -38,11 +48,18 @@ const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 const has=v=>v!=null&&v!=='',n=x=>parseFloat(String(x.sales).replace(',','.'))*(String(x.sales).includes('mil')?1000:1)||0
 const intent=x=>x.total>0&&has(x.buy)?100*x.buy/x.total:null
 function statusOf(x){
+if(serverState)return serverState.decisions[x.id]||'Verificar'
 let days=(Date.now()-Date.parse(x.checked+'T00:00:00'))/86400000
 if(!has(x.videos)||!has(x.units)||!x.source?.trim()||!(days>=0&&days<7))return 'Verificar'
 return x.units>=10&&x.videos<=2?'Testar':'Monitorar'}
 const group=x=>statusOf(x)==='Testar'?0:statusOf(x)==='Monitorar'?4:x.channel?.includes('vídeo')?1:x.channel?.includes('live')?3:2
 const priority=x=>x.total>=20?intent(x)??-1:-1
+function videoCell(x){
+if(x.competition_status==='unavailable')return 'Indisponível'
+if(x.competition_status==='pending'||!has(x.videos))return '–'
+if(x.competition_status!=='sampled')return esc(x.videos)+'<small>Escopo a confirmar</small>'
+return esc(x.videos)+'<small>'+(has(x.creators)?esc(x.creators)+' criadores na amostra':'Criadores desconhecidos')+'</small>'
+}
 function draw(){
 el('tabs').innerHTML=['',...Object.keys(cats)].map(k=>'<button class="'+(cat===k?'on':'')+'" data-key="'+k+'">'+(cats[k]||'Todas')+' · '+db.filter(x=>!k||k===x.cat).length+'</button>').join('')
 view=db.filter(x=>(!cat||x.cat===cat)&&x.name.toLowerCase().includes(el('q').value.toLowerCase()))
@@ -50,30 +67,47 @@ let s=el('sorter').selectedIndex
 if(s===4)view=view.filter(x=>x.plan)
 view.sort((a,b)=>[group(a)-group(b)||priority(b)-priority(a)||n(b)-n(a),n(b)-n(a),(b.fee||-1)-(a.fee||-1),(intent(b)??-1)-(intent(a)??-1),(a.plan||'').localeCompare(b.plan||'')][s])
 el('stats').innerHTML=['Anúncios na seleção','Testar conteúdo','Verificar na Shopee','Vídeos planejados'].map((t,i)=>'<article>'+t+'<b>'+[view.length,view.filter(x=>statusOf(x)==='Testar').length,view.filter(x=>statusOf(x)==='Verificar').length,view.filter(x=>x.plan).length][i]+'</b></article>').join('')
-el('rows').innerHTML=view.map(x=>'<tr><td><b>#'+x.id+' · '+esc(x.name)+'</b><small>'+cats[x.cat]+' '+esc(x.plan||'')+'</small></td><td>'+esc(x.sales||'–')+'<small>'+esc(x.channel)+' '+esc(x.date)+'</small></td><td>'+esc(has(x.videos)?x.videos:'–')+'</td><td>'+(intent(x)==null?'–':intent(x).toFixed(1)+'% • n='+esc(x.total))+'</td><td>'+esc(x.fee||'–')+'</td><td><em class="'+(statusOf(x)==='Testar'?'good':'')+'">'+statusOf(x)+'</em></td><td><button onclick="edit('+x.id+')">Revisar</button></td></tr>').join('')||'<tr><td>Nenhum resultado</td></tr>'}
+el('rows').innerHTML=view.map(x=>'<tr><td><b>#'+x.id+' · '+esc(x.name)+'</b><small>'+esc(cats[x.cat]||x.cat)+' '+esc(x.plan||'')+'</small></td><td>'+esc(x.sales||'–')+'<small>'+esc(x.channel)+' '+esc(x.date)+'</small></td><td>'+videoCell(x)+'</td><td>'+(intent(x)==null?'–':intent(x).toFixed(1)+'% • n='+esc(x.total))+'</td><td>'+esc(x.fee||'–')+(has(x.fee)?'<small>'+esc(choices.commission_channel[x.commission_channel]||'Canal desconhecido')+'</small>':'')+'</td><td><em class="'+(statusOf(x)==='Testar'?'good':'')+'">'+statusOf(x)+'</em></td><td><button onclick="edit('+x.id+')">Revisar</button></td></tr>').join('')||'<tr><td>Nenhum resultado</td></tr>'}
 el('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){cat=e.target.dataset.key;draw()}}
 el('links').innerHTML=Object.keys(cats).map(k=>'<a target="_blank" href="https://sendyx.com/radar/categoria/'+k+'">'+cats[k]+'</a>').join(' · ')
-const fields={name:'Nome',cat:'Categoria',sales:'Vendas TikTok 7d (ex. 3,2 mil)',channel:'Canal (vídeo ou live)',date:'Data da fonte externa',origin:'Origem do candidato',trend:'Link da tendência',units:'Vendas Shopee 7d',videos:'Vídeos únicos encontrados',source:'Fonte / anúncio Shopee',checked:'Conferido em',total:'Comentários válidos',buy:'Com intenção de compra',fee:'Comissão Shopee Video (R$)',plan:'Data de publicação',notes:'Roteiro / observações'}
+const fields={name:'Nome',cat:'Categoria',sales:'Vendas TikTok 7d (ex. 3,2 mil)',channel:'Canal (vídeo ou live)',date:'Data da fonte externa',origin:'Origem do candidato',trend:'Link da tendência',sales_basis:'Definição das vendas Shopee',units:'Vendas exatas de 7 dias',sales_raw:'Contador exibido para outras definições',source:'Fonte / anúncio Shopee',checked:'Data da observação comercial',price:'Preço observado em reais',fee:'Comissão em reais',commission_channel:'Canal da comissão',competition_status:'Estado da pesquisa de vídeos',videos:'Vídeos únicos observados',creators:'Criadores únicos observados',competition_source:'Fonte da amostra de vídeos',competition_scope:'Escopo da amostra (consultas, anúncios e limite)',competition_checked:'Data da pesquisa de vídeos',total:'Comentários válidos',buy:'Com intenção de compra',plan:'Data de publicação',notes:'Roteiro / observações'}
+const choices={
+cat:cats,
+sales_basis:{'':'A confirmar',weekly_exact:'7 dias · exata',weekly_rounded:'7 dias · arredondada',monthly_exact:'Mensal · exata',monthly_rounded:'Mensal · arredondada',cumulative_exact:'Acumulada · exata',cumulative_rounded:'Acumulada · arredondada',unknown_period:'Período desconhecido'},
+competition_status:{'':'A confirmar',sampled:'Amostra observada',unavailable:'Acesso indisponível',pending:'Pesquisa pendente'},
+commission_channel:{'':'Desconhecido',shopee_video:'Shopee Video',affiliate_other:'Outro canal de afiliados'},
+}
 function edit(id, candidate={}){
 let x=db.find(t=>t.id===id)||{id:db.reduce((max,t)=>Math.max(max,t.id),0)+1,cat:cat||'cozinha',...candidate}
 let term=encodeURIComponent(x.name||'')
 el('title').textContent=x.name||'Novo produto'
 el('search').innerHTML='<a target="_blank" href="https://shopee.com.br/search?keyword='+term+'">Buscar na Shopee</a> · <a target="_blank" href="https://www.tiktok.com/search?q='+term+'">TikTok</a>'
 let form=el('f')
-form.innerHTML=Object.entries(fields).map(([k,v])=>'<label>'+v+(k==='cat'?'<select name="cat">'+Object.keys(cats).map(c=>'<option value="'+c+'" '+(x.cat===c?'selected':'')+'>'+cats[c]+'</option>').join('')+'</select>':'<input name="'+k+'" value="'+esc(x[k])+'" '+(k==='name'?'required': ['date','checked','plan'].includes(k)?'type=date':['units','videos','total','buy','fee'].includes(k)?'type=number min=0 step='+(k==='fee'?'0.01':'1'):'')+'>')+'</label>').join('')+'<button class=on>Salvar revisão</button>'
+form.innerHTML=Object.entries(fields).map(([k,v])=>'<label>'+v+(choices[k]?'<select name="'+k+'">'+Object.entries(choices[k]).map(([key,label])=>'<option value="'+key+'" '+(x[k]===key?'selected':'')+'>'+label+'</option>').join('')+'</select>':'<input name="'+k+'" value="'+esc(x[k])+'" '+(k==='name'?'required': ['date','checked','competition_checked','plan'].includes(k)?'type=date':['units','videos','creators','total','buy'].includes(k)?'type=number min=0 step=1':['fee','price'].includes(k)?'inputmode=decimal':'')+'>')+'</label>').join('')+'<p id="edit-status" role="alert"></p><button class=on>Salvar revisão</button>'
 el('hist').textContent=JSON.stringify(x.history||[],null,2)
 form.onsubmit=e=>{e.preventDefault();let y=Object.fromEntries(new FormData(form));if(!y.name.trim()||has(y.buy)&&(!+y.total||+y.buy>+y.total))return alert('Confira o nome e os comentários.')
-let {history=[],...old}=x;if(id)history.push({...old,saved:new Date().toISOString()});Object.assign(x,y,{history});if(!id)db.push(x);save();el('modal').close()}
+let {history=[],...old}=x
+const revision={...old,...y,history:id?[...history,{...old,saved:new Date().toISOString()}]:history}
+const previous=db
+db=id?db.map(item=>item.id===id?revision:item):[...db,revision]
+if(save())el('modal').close()
+else db=previous}
 el('modal').showModal()}
 function save(){
-if(!serverState){localStorage.setItem(key,JSON.stringify(db));draw();return}
+if(!serverState){localStorage.setItem(key,JSON.stringify(db));draw();return true}
 const request=new XMLHttpRequest()
 request.open('POST','/save',false)
 request.setRequestHeader('X-Revision',String(revision))
 try{request.send(JSON.stringify(db))}catch{}
-if(request.status!==200){backup();alert('Falha ao salvar. Recarregue a página e confira a cópia.');throw Error('save')}
+if(request.status===422){
+    if(el('modal').open)el('edit-status').textContent=request.responseText
+    else alert(request.responseText)
+    return false
+}
+if(request.status!==200){backup();alert('Falha ao salvar. Recarregue a página e confira a cópia.');return false}
 revision=Number(request.responseText)
 location.reload()
+return true
 }
 
 if(serverState){
